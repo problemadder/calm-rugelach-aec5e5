@@ -944,6 +944,18 @@
             margin-top: 8px;
         }
 
+        .export-row {
+            display: flex;
+            gap: 8px;
+            width: 100%;
+        }
+
+        .export-row select {
+            flex: 1;
+            min-width: 0;
+            margin-bottom: 0;
+        }
+
         .settings-actions {
             display: flex;
             flex-wrap: wrap;
@@ -1163,7 +1175,10 @@
                     <input type="file" id="csvFile" accept=".csv" />
                     <label for="csvFile" class="file-input-label"><i class="fas fa-arrow-down"></i> Import CSV</label>
                 </div>
-                <button class="btn secondary" onclick="exportCSV()"><i class="fas fa-arrow-up"></i> Export CSV</button>
+                <div class="export-row">
+                    <select id="exportThing" class="modal-input" aria-label="What to export"></select>
+                    <button class="btn secondary" onclick="exportCSV(document.getElementById('exportThing').value || null)"><i class="fas fa-arrow-up"></i> Export CSV</button>
+                </div>
                 <button class="btn danger" onclick="confirmResetData()"><i class="fas fa-redo-alt"></i> Reset all</button>
             </div>
             <div class="settings-info">
@@ -1506,25 +1521,33 @@
 
         // --- CSV Import/Export ---
 
-        function exportCSV() {
-            if (data.length === 0) {
-                showToast('There is no data to export');
+        // Exports everything, or only one thing's entries (same CSV format, so it can be imported again)
+        function exportCSV(thing = null) {
+            const rows = thing ? data.filter(item => item.thing === thing) : data;
+            if (rows.length === 0) {
+                showToast(thing ? `No entries for "${thing}" yet` : 'There is no data to export');
                 return;
             }
-            
-            const csv = Papa.unparse(data, {
+
+            const csv = Papa.unparse(rows, {
                 header: true,
                 columns: ['date', 'thing', 'result', 'comment']
             });
-            
+
             const blob = new Blob([csv], { type: 'text/csv' });
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = 'things_' + toLocalDateStr(new Date()) + '.csv';
+            const namePart = thing ? '_' + (thing.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'thing') : '';
+            a.download = 'things' + namePart + '_' + toLocalDateStr(new Date()) + '.csv';
             a.click();
             window.URL.revokeObjectURL(url);
 
+            // Only a full export counts as a backup
+            if (thing) {
+                showToast(`Exported ${rows.length} entries for "${thing}"`);
+                return;
+            }
             meta.lastExport = toLocalDateStr(new Date());
             delete meta.backupSnoozedUntil;
             saveMeta();
@@ -2477,6 +2500,13 @@
                 row.querySelector('button').onclick = () => openCounterEditor(counter.id);
                 counterList.appendChild(row);
             });
+
+            // Export choice: everything or a single thing (archived ones too), keeping the current pick
+            const exportSelect = document.getElementById('exportThing');
+            const picked = exportSelect.value;
+            exportSelect.innerHTML = '<option value="">All things</option>' +
+                meta.things.map(t => `<option value="${escapeHtml(t.name)}">${escapeHtml(t.name)}${t.archived ? ' (archived)' : ''}</option>`).join('');
+            exportSelect.value = meta.things.some(t => t.name === picked) ? picked : '';
 
             document.getElementById('lastExport').textContent = lastExportText();
             document.getElementById('storageStatus').textContent =
