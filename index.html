@@ -254,6 +254,11 @@
             color: #A0AEC0;
         }
 
+        .today-meta .yoy { font-weight: 600; white-space: nowrap; }
+        .today-meta .yoy.ahead { color: #68D391; }
+        .today-meta .yoy.behind { color: #FC8181; }
+        .today-meta .yoy.level { color: #F6AD55; }
+
         .today-meta .streak-w {
             color: #68D391;
         }
@@ -1782,6 +1787,24 @@
                     ? `<span title="Win rate, last 30 days (${wins30}/${logged30})">${Math.round(wins30 / logged30 * 100)}% last 30d</span>`
                     : '';
 
+                // Year-over-year: wins so far this year vs last year up to the same date
+                const thisYear = Number(todayStr.slice(0, 4));
+                const prevYear = thisYear - 1;
+                const md = todayStr.slice(5);
+                const prevCutoff = `${prevYear}-${md === '02-29' ? '02-28' : md}`;
+                let winsNow = 0, winsPrev = 0, hasPrev = false;
+                results.forEach((result, date) => {
+                    const y = yearOf(date);
+                    if (y === prevYear) hasPrev = true;
+                    if (result !== 'w') return;
+                    if (y === thisYear) winsNow++;
+                    else if (y === prevYear && date <= prevCutoff) winsPrev++;
+                });
+                const yoyDiff = winsNow - winsPrev;
+                const yoyHtml = hasPrev
+                    ? `<span class="yoy ${yoyDiff > 0 ? 'ahead' : yoyDiff < 0 ? 'behind' : 'level'}" title="Wins this year: ${winsNow} · ${prevYear} by the same date: ${winsPrev}">${yoyDiff > 0 ? `▲ +${yoyDiff}` : yoyDiff < 0 ? `▼ −${-yoyDiff}` : '='} vs ${prevYear}</span>`
+                    : '';
+
                 const weekHtml = monday => {
                     let wins = 0;
                     const cells = Array.from({ length: 7 }, (_, i) => {
@@ -1808,7 +1831,7 @@
                 row.innerHTML = `
                     <div class="today-head">
                         <button class="today-name" title="Show in heatmap">${escapeHtml(thing)}</button>
-                        <span class="today-meta">${missTwice ? `<span class="miss-twice-hint" title="Yesterday was missed"><i class="fas fa-exclamation-triangle"></i> don't miss twice</span>` : streakHtml + rateHtml}</span>
+                        <span class="today-meta">${missTwice ? `<span class="miss-twice-hint" title="Yesterday was missed"><i class="fas fa-exclamation-triangle"></i> don't miss twice</span>` : streakHtml + rateHtml}${yoyHtml}</span>
                     </div>
                     <button class="today-btn note${entry?.comment ? ' has-note' : ''}" title="Comment" ${entry ? '' : 'disabled'}><i class="fas fa-comment"></i></button>
                     <button class="today-btn win${entry?.result === 'w' ? ' active' : ''}" title="Win"><i class="fas fa-check"></i></button>
