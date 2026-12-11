@@ -549,6 +549,58 @@
             margin-left: 6px;
         }
 
+        /* Year vs last year */
+        .compare-verdict {
+            font-size: 17px;
+            font-weight: 700;
+            margin-bottom: 2px;
+        }
+        .compare-verdict.ahead { color: #68D391; }
+        .compare-verdict.behind { color: #FC8181; }
+        .compare-verdict.level { color: #F6AD55; }
+        .compare-hint {
+            font-size: 13px;
+            color: #A0AEC0;
+            margin-bottom: 12px;
+        }
+        .compare-table {
+            display: grid;
+            grid-template-columns: 1fr auto auto;
+            gap: 6px 14px;
+            font-size: 14px;
+            align-items: baseline;
+            margin-bottom: 12px;
+        }
+        .compare-table .head {
+            font-size: 11px;
+            color: #A0AEC0;
+            text-align: right;
+            font-weight: 600;
+        }
+        .compare-table .label { color: #A0AEC0; }
+        .compare-table .val { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+        .compare-table .val.now { color: #F7FAFC; }
+        .compare-table .val.prev { color: #718096; }
+        .compare-table .val.better { color: #68D391; }
+        .compare-table .val.worse { color: #FC8181; }
+        .compare-chart { width: 100%; height: auto; display: block; }
+        .compare-legend {
+            display: flex;
+            gap: 14px;
+            font-size: 12px;
+            color: #A0AEC0;
+            margin-top: 6px;
+        }
+        .compare-legend i {
+            display: inline-block;
+            width: 14px;
+            height: 3px;
+            border-radius: 2px;
+            vertical-align: middle;
+            margin-right: 5px;
+        }
+        .compare-empty { font-size: 14px; color: #A0AEC0; }
+
         .pattern-stats {
             display: grid;
             grid-template-columns: repeat(3, 1fr);
@@ -1124,7 +1176,12 @@
                 <div class="heatmap-hint">Tap a day to cycle win → loss → empty · long-press for comment</div>
             </div>
         </div>
-        
+
+        <div class="card" id="compareCard">
+            <h2 id="compareTitle">vs last year <span class="card-sub" id="compareSub"></span></h2>
+            <div id="compareBody"></div>
+        </div>
+
         <div class="card">
             <h2>Patterns <span class="card-sub" id="patternsSub"></span></h2>
             <div class="pattern-stats">
@@ -2019,6 +2076,116 @@
             document.getElementById('patternsSub').textContent = currentThing ? `${currentThing} · ${currentYear}` : '';
             renderBars('weekdayBars', weekdays);
             renderBars('monthBars', months);
+            updateCompare();
+        }
+
+        // --- This year vs last year (selected thing, same calendar date) ---
+
+        function updateCompare() {
+            const card = document.getElementById('compareCard');
+            const body = document.getElementById('compareBody');
+            const year = currentYear;
+            const prev = year - 1;
+            const todayStr = toLocalDateStr(new Date());
+            const thisYear = Number(todayStr.slice(0, 4));
+            if (currentThing === null || year > thisYear) { card.style.display = 'none'; return; }
+            card.style.display = '';
+
+            const isPastYear = year < thisYear;
+            const cutoff = isPastYear ? `${year}-12-31` : todayStr;
+            const md = cutoff.slice(5);
+            const prevCutoff = `${prev}-${md === '02-29' ? '02-28' : md}`;
+            document.getElementById('compareTitle').firstChild.textContent = `${year} vs ${prev} `;
+            document.getElementById('compareSub').textContent = isPastYear
+                ? currentThing
+                : `${currentThing} · to ${new Date(year, Number(md.slice(0, 2)) - 1, Number(md.slice(3))).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}`;
+
+            const results = resultsByDate(currentThing);
+            const tally = (y, until) => {
+                let wins = 0, losses = 0;
+                results.forEach((r, date) => {
+                    if (yearOf(date) !== y || date > until) return;
+                    r === 'w' ? wins++ : losses++;
+                });
+                return { wins, losses, rate: wins + losses ? Math.round(wins / (wins + losses) * 100) : null };
+            };
+            const now = tally(year, cutoff);
+            const then = tally(prev, prevCutoff);
+            const prevFull = tally(prev, `${prev}-12-31`);
+
+            if (prevFull.wins + prevFull.losses === 0) {
+                body.innerHTML = `<div class="compare-empty">No ${prev} entries for this thing, so there's nothing to compare yet. Keep logging and next year you'll see if you beat ${year}.</div>`;
+                return;
+            }
+
+            // Verdict: wins up to the same calendar date
+            const diff = now.wins - then.wins;
+            const plural = n => `${n} win${n === 1 ? '' : 's'}`;
+            let verdictClass, verdict;
+            if (diff > 0) { verdictClass = 'ahead'; verdict = isPastYear ? `▲ Beat ${prev} by ${plural(diff)}` : `▲ On course · ${plural(diff)} ahead of ${prev}`; }
+            else if (diff < 0) { verdictClass = 'behind'; verdict = isPastYear ? `▼ ${plural(-diff)} short of ${prev}` : `▼ ${plural(-diff)} behind ${prev}`; }
+            else { verdictClass = 'level'; verdict = isPastYear ? `= Level with ${prev}` : `= Level with ${prev} so far`; }
+
+            // Hint: what it takes to beat last year's full total
+            const yearEnd = `${year}-12-31`;
+            const daysInYear = daysBetween(`${year}-01-01`, yearEnd) + 1;
+            const elapsed = daysBetween(`${year}-01-01`, cutoff) + 1;
+            const projected = Math.round(now.wins / elapsed * daysInYear);
+            let hint = '';
+            if (!isPastYear) {
+                const need = prevFull.wins + 1 - now.wins;
+                const daysAvailable = daysBetween(todayStr, yearEnd) + (results.has(todayStr) ? 0 : 1);
+                if (need <= 0) hint = `🏆 Already past ${prev}'s total of ${prevFull.wins} wins.`;
+                else if (need > daysAvailable) hint = `${prev}'s ${prevFull.wins} wins are out of reach, so beat the same-date pace instead.`;
+                else hint = `${plural(need)} to beat ${prev}'s total of ${prevFull.wins} · ${daysAvailable} days left · on pace for ${projected}.`;
+            }
+
+            const cmp = (a, b, higherIsBetter = true) => a === null || b === null || a === b ? 'now' : (a > b) === higherIsBetter ? 'better' : 'worse';
+            const fmtRate = r => r === null ? '–' : r + '%';
+            const rows = [
+                ['Wins', now.wins, then.wins, cmp(now.wins, then.wins)],
+                ['Losses', now.losses, then.losses, cmp(now.losses, then.losses, false)],
+                ['Win rate', fmtRate(now.rate), fmtRate(then.rate), cmp(now.rate, then.rate)]
+            ];
+            if (!isPastYear) rows.push(['Full year (pace)', projected, prevFull.wins, cmp(projected, prevFull.wins)]);
+
+            body.innerHTML = `
+                <div class="compare-verdict ${verdictClass}">${verdict}</div>
+                ${hint ? `<div class="compare-hint">${hint}</div>` : '<div class="compare-hint"></div>'}
+                <div class="compare-table">
+                    <span></span><span class="head">${year}</span><span class="head">${prev}</span>
+                    ${rows.map(([label, a, b, cls]) => `
+                        <span class="label">${label}</span><span class="val ${cls}">${a}</span><span class="val prev">${b}</span>`).join('')}
+                </div>
+                ${compareChart(results, year, prev, cutoff, Math.max(prevFull.wins, isPastYear ? now.wins : projected, 1))}
+                <div class="compare-legend"><span><i style="background:#68D391"></i>${year}</span><span><i style="background:#718096"></i>${prev}</span></div>`;
+        }
+
+        // Cumulative wins over the year, both years on the same day-of-year axis
+        function compareChart(results, year, prev, cutoff, yMax) {
+            const W = 300, H = 90, PAD = 4;
+            const line = (y, until) => {
+                const start = `${y}-01-01`;
+                const total = daysBetween(start, `${y}-12-31`);
+                let wins = 0;
+                const pts = [];
+                for (let day = start, i = 0; day <= until; day = addDays(day, 1), i++) {
+                    if (results.get(day) === 'w') wins++;
+                    pts.push(`${(PAD + i / total * (W - 2 * PAD)).toFixed(1)},${(H - PAD - wins / yMax * (H - 2 * PAD)).toFixed(1)}`);
+                }
+                return pts;
+            };
+            const prevPts = line(prev, `${prev}-12-31`);
+            const nowPts = line(year, cutoff);
+            const [cx, cy] = nowPts[nowPts.length - 1].split(',');
+            return `
+                <svg class="compare-chart" viewBox="0 0 ${W} ${H}" aria-label="Cumulative wins ${year} vs ${prev}">
+                    <line x1="${PAD}" y1="${H - PAD}" x2="${W - PAD}" y2="${H - PAD}" stroke="#4A5568" stroke-width="1"/>
+                    <line x1="${cx}" y1="${PAD}" x2="${cx}" y2="${H - PAD}" stroke="#4A5568" stroke-width="1" stroke-dasharray="3 3"/>
+                    <polyline points="${prevPts.join(' ')}" fill="none" stroke="#718096" stroke-width="2" stroke-linejoin="round"/>
+                    <polyline points="${nowPts.join(' ')}" fill="none" stroke="#68D391" stroke-width="2.5" stroke-linejoin="round"/>
+                    <circle cx="${cx}" cy="${cy}" r="3.5" fill="#68D391"/>
+                </svg>`;
         }
 
         // --- Notes (comments for the selected thing, all years) ---
